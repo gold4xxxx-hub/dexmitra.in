@@ -114,7 +114,7 @@
                 <p class="eyebrow">GLOBAL STATUS</p>
                 <h2>Network Overview</h2>
                 <div class="status-list">
-                  <div><span>Global ROI</span><strong id="globalRoi">—</strong></div>
+                  <div><span>Global ROI (30 days)</span><strong id="globalRoi">—</strong></div>
                   <div><span>Withdrawal Window</span><strong id="withdrawWindow">—</strong></div>
                   <div><span>Withdrawal Fee</span><strong id="withdrawalFee">—</strong></div>
                   <div><span>Total Users</span><strong id="totalUsers">—</strong></div>
@@ -248,10 +248,11 @@
 
               <article class="panel form-panel">
                 <h2>ROI Controls</h2>
-                <label>Global ROI rate
+                <label>Global ROI rate (% per 30 days)
                   <input id="globalRoiInput" type="number" min="0" step="1" placeholder="0" />
                 </label>
                 <button id="saveGlobalRoiButton" class="secondary-button wide" type="button">Update Global ROI</button>
+                <button id="setMonthlyRoiButton" class="primary-button wide" type="button">Set global ROI to 8% per 30 days</button>
                 <label>User wallet
                   <input id="userRoiAddress" type="text" placeholder="0x..." />
                 </label>

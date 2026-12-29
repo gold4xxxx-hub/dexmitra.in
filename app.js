@@ -134,7 +134,7 @@ async function loadGlobalData() {
         readContract.isWithdrawOpen()
       ]);
 
-    $("globalRoi").textContent = `${roi.toString()} basis/day`;
+    $("globalRoi").textContent = `${roi.toString()}%`;
     $("withdrawalFee").textContent = `${withdrawalFee.toString()}%`;
     $("totalUsers").textContent = totalUsers.toString();
     $("withdrawWindow").textContent = withdrawOpen
@@ -558,6 +558,7 @@ async function executeAdminAction(button, message, action) {
     await tx.wait();
     toast(`${message} confirmed.`);
     await loadAdminData();
+    await loadGlobalData();
     if ($("adminUserAddress").value) await loadUserControlState();
   } catch (error) {
     handleError(error);
@@ -688,6 +689,9 @@ $("saveGlobalRoiButton").addEventListener("click", () => {
   if (value === "") return toast("Enter a global ROI rate.");
   executeAdminAction($("saveGlobalRoiButton"), "Global ROI update", () => contract.setGlobalRoiRate(value));
 });
+$("setMonthlyRoiButton").addEventListener("click", () =>
+  executeAdminAction($("setMonthlyRoiButton"), "8% monthly ROI update", () => contract.setGlobalRoiRate(8))
+);
 $("saveUserRoiButton").addEventListener("click", () => {
   const address = requireAddress("userRoiAddress", "user wallet");
   const value = $("userRoiInput").value;

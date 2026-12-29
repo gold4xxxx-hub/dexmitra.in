@@ -15,6 +15,7 @@ function setup(options = {}) {
   const elements = {};
   for (const match of html.matchAll(/id="([^"]+)"/g)) {
     const classes = new Set(match[1] === "dashboardSection" ? ["active"] : []);
+    const handlers = {};
     elements[match[1]] = {
       value: "",
       textContent: "",
@@ -30,7 +31,8 @@ function setup(options = {}) {
           else classes.delete(value);
         }
       },
-      addEventListener() {}
+      addEventListener: (event, handler) => { handlers[event] = handler; },
+      dispatch: (event) => handlers[event]()
     };
   }
   let chainId = options.chainId || "0x38";
@@ -38,6 +40,7 @@ function setup(options = {}) {
   let isRegistered = Boolean(options.registered);
   let reloads = 0;
   let transaction;
+  let globalRoi = 5;
   const listeners = {};
   const ethereum = {
     on(name, callback) { listeners[name] = callback; },
@@ -54,7 +57,7 @@ function setup(options = {}) {
   };
   const number = { toString: () => "0" };
   class Contract {
-    async globalRoiRate() { return number; }
+    async globalRoiRate() { return { toString: () => String(globalRoi) }; }
     async globalHold() { return false; }
     async globalBlock() { return false; }
     async investmentFeePct() { return number; }
@@ -77,6 +80,11 @@ function setup(options = {}) {
     async setInvestmentFee(value) {
       transaction = ["setInvestmentFee", value];
       return { wait: async () => {} };
+    }
+    async setGlobalRoiRate(value) {
+      transaction = ["setGlobalRoiRate", value];
+      if (options.rejectTransaction) throw new Error("Transaction rejected");
+      return { wait: async () => { globalRoi = value; } };
     }
     async signUp(...args) {
       transaction = args;
@@ -193,4 +201,24 @@ test("admin transactions recheck the wallet and use the admin ABI", async () => 
   await changed.run('executeAdminAction($("saveInvestmentFeeButton"), "Fee update", () => contract.setInvestmentFee("5"))');
   assert.equal(changed.getTransaction(), undefined);
   assert.equal(changed.elements.adminSection.classList.contains("active"), false);
+});
+
+test("the 8% monthly action updates the displayed rate only after confirmation", async () => {
+  const app = setup({ admin: true });
+  await app.run("connectWallet()");
+  assert.equal(app.elements.globalRoi.textContent, "5%");
+  await app.elements.setMonthlyRoiButton.dispatch("click");
+  assert.deepEqual(Array.from(app.getTransaction()), ["setGlobalRoiRate", 8]);
+  assert.equal(app.elements.globalRoi.textContent, "8%");
+
+  const rejected = setup({ admin: true, rejectTransaction: true });
+  await rejected.run("connectWallet()");
+  await rejected.elements.setMonthlyRoiButton.dispatch("click");
+  assert.equal(rejected.elements.globalRoi.textContent, "5%");
+
+  const nonAdmin = setup();
+  await nonAdmin.run("connectWallet()");
+  await nonAdmin.elements.setMonthlyRoiButton.dispatch("click");
+  assert.equal(nonAdmin.getTransaction(), undefined);
+  assert.equal(nonAdmin.elements.globalRoi.textContent, "5%");
 });
