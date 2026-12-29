@@ -119,6 +119,7 @@
                   <div><span>Withdrawal Fee</span><strong id="withdrawalFee">—</strong></div>
                   <div><span>Total Users</span><strong id="totalUsers">—</strong></div>
                 </div>
+                <p id="withdrawWindowSchedule" class="form-help">Withdrawal dates are loading.</p>
               </article>
             </div>
           </section>
@@ -162,6 +163,7 @@
 
           <section id="withdrawSection" class="page-section">
             <div class="welcome"><div><p class="eyebrow">WITHDRAWAL</p><h1>Withdraw Funds</h1></div></div>
+            <div class="notice"><span class="notice-dot"></span><span id="withdrawalWindowInfo">Withdrawal window is loading.</span></div>
             <div class="form-grid">
               <article class="panel form-panel">
                 <h2>Withdraw Income</h2>
@@ -237,11 +239,12 @@
                   <span>Global block</span>
                   <button id="globalBlockButton" class="secondary-button" type="button" data-value="false">Enable</button>
                 </div>
-                <label>Withdrawal start (Unix timestamp)
-                  <input id="withdrawStartInput" type="number" min="0" step="1" placeholder="0" />
+                <p class="form-help">Withdrawal dates use your device's local time zone.</p>
+                <label>Withdrawal start (local date and time)
+                  <input id="withdrawStartInput" type="datetime-local" step="1" />
                 </label>
-                <label>Withdrawal end (Unix timestamp)
-                  <input id="withdrawEndInput" type="number" min="0" step="1" placeholder="0" />
+                <label>Withdrawal end (local date and time)
+                  <input id="withdrawEndInput" type="datetime-local" step="1" />
                 </label>
                 <button id="saveWithdrawalWindowButton" class="secondary-button wide" type="button">Set Withdrawal Window</button>
               </article>

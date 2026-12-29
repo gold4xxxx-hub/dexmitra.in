@@ -41,6 +41,8 @@ function setup(options = {}) {
   let reloads = 0;
   let transaction;
   let globalRoi = 5;
+  let withdrawalStart = options.withdrawalStart || 0;
+  let withdrawalEnd = options.withdrawalEnd || 0;
   const listeners = {};
   const ethereum = {
     on(name, callback) { listeners[name] = callback; },
@@ -62,8 +64,8 @@ function setup(options = {}) {
     async globalBlock() { return false; }
     async investmentFeePct() { return number; }
     async levelIncomePermille() { return number; }
-    async withdrawWindowStart() { return number; }
-    async withdrawWindowEnd() { return number; }
+    async withdrawWindowStart() { return { toString: () => String(withdrawalStart) }; }
+    async withdrawWindowEnd() { return { toString: () => String(withdrawalEnd) }; }
     async withdrawalFeePct() { return number; }
     async totalUsers() { return number; }
     async isWithdrawOpen() { return false; }
@@ -85,6 +87,11 @@ function setup(options = {}) {
       transaction = ["setGlobalRoiRate", value];
       if (options.rejectTransaction) throw new Error("Transaction rejected");
       return { wait: async () => { globalRoi = value; } };
+    }
+    async setWithdrawalWindow(start, end) {
+      transaction = ["setWithdrawalWindow", start, end];
+      if (options.rejectTransaction) throw new Error("Transaction rejected");
+      return { wait: async () => { withdrawalStart = start; withdrawalEnd = end; } };
     }
     async signUp(...args) {
       transaction = args;
@@ -221,4 +228,61 @@ test("the 8% monthly action updates the displayed rate only after confirmation",
   await nonAdmin.elements.setMonthlyRoiButton.dispatch("click");
   assert.equal(nonAdmin.getTransaction(), undefined);
   assert.equal(nonAdmin.elements.globalRoi.textContent, "5%");
+});
+
+test("withdrawal dates round-trip through local time and update after confirmation", async () => {
+  const previousZone = process.env.TZ;
+  process.env.TZ = "Asia/Kolkata";
+  try {
+    const app = setup({ admin: true, withdrawalStart: 1800000001, withdrawalEnd: 1800003601 });
+    await app.run("connectWallet()");
+    assert.equal(app.elements.withdrawStartInput.value, "2027-01-15T13:30:01");
+    assert.equal(app.elements.withdrawEndInput.value, "2027-01-15T14:30:01");
+    assert.match(app.elements.withdrawalWindowInfo.textContent, /Closed\..*local time/);
+
+    app.elements.withdrawStartInput.value = "2027-01-15T15:00:01";
+    app.elements.withdrawEndInput.value = "2027-01-15T16:00:01";
+    await app.elements.saveWithdrawalWindowButton.dispatch("click");
+    assert.deepEqual(Array.from(app.getTransaction()), ["setWithdrawalWindow", 1800005401, 1800009001]);
+    assert.equal(app.elements.withdrawStartInput.value, "2027-01-15T15:00:01");
+    assert.match(app.elements.withdrawWindowSchedule.textContent, /2027/);
+  } finally {
+    if (previousZone === undefined) delete process.env.TZ;
+    else process.env.TZ = previousZone;
+  }
+});
+
+test("withdrawal date validation rejects invalid, reversed, and ambiguous local times", async () => {
+  const previousZone = process.env.TZ;
+  process.env.TZ = "America/New_York";
+  try {
+    const app = setup({ admin: true });
+    await app.run("connectWallet()");
+    for (const [start, end] of [
+      ["", "2027-01-15T16:00"],
+      ["2027-01-15T16:00", "2027-01-15T15:00"],
+      ["2027-03-14T02:30", "2027-03-14T04:00"],
+      ["2027-11-07T01:30", "2027-11-07T03:00"]
+    ]) {
+      app.elements.withdrawStartInput.value = start;
+      app.elements.withdrawEndInput.value = end;
+      await app.elements.saveWithdrawalWindowButton.dispatch("click");
+      assert.equal(app.getTransaction(), undefined);
+      assert.ok(app.elements.toast.textContent);
+    }
+  } finally {
+    if (previousZone === undefined) delete process.env.TZ;
+    else process.env.TZ = previousZone;
+  }
+});
+
+test("a rejected withdrawal window transaction leaves the displayed schedule unchanged", async () => {
+  const app = setup({ admin: true, rejectTransaction: true, withdrawalStart: 1800000001, withdrawalEnd: 1800003601 });
+  await app.run("connectWallet()");
+  const previous = app.elements.withdrawWindowSchedule.textContent;
+  app.elements.withdrawStartInput.value = "2028-01-15T10:30";
+  app.elements.withdrawEndInput.value = "2028-01-15T11:30";
+  await app.elements.saveWithdrawalWindowButton.dispatch("click");
+  assert.equal(app.elements.withdrawWindowSchedule.textContent, previous);
+  assert.match(app.elements.toast.textContent, /rejected/i);
 });

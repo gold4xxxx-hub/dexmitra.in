@@ -83,6 +83,59 @@ function formatUnits(value, decimals = 18, digits = 4) {
   }
 }
 
+function dateFromTimestamp(value) {
+  const seconds = Number(value.toString());
+  if (!Number.isSafeInteger(seconds) || seconds < 0) {
+    throw new Error("The withdrawal timestamp is outside the supported range.");
+  }
+  const date = new Date(seconds * 1000);
+  if (!Number.isFinite(date.getTime())) {
+    throw new Error("The withdrawal timestamp is outside the supported date range.");
+  }
+  return date;
+}
+
+function localDateTimeValue(date) {
+  const year = date.getFullYear();
+  if (year < 0 || year > 9999) {
+    throw new Error("The withdrawal date cannot be displayed in the date picker.");
+  }
+  const pad = (value) => String(value).padStart(2, "0");
+  return `${String(year).padStart(4, "0")}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}` +
+    `T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
+
+function timestampFromLocalDateTime(value) {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?$/.test(value)) {
+    throw new Error("Enter valid withdrawal start and end dates.");
+  }
+  const normalized = value.length === 16 ? `${value}:00` : value;
+  const date = new Date(normalized);
+  if (!Number.isFinite(date.getTime()) || localDateTimeValue(date) !== normalized) {
+    throw new Error("Enter a valid local date and time; times skipped by a clock change are invalid.");
+  }
+  if (date.getTime() < 0) {
+    throw new Error("Withdrawal dates must be at or after the Unix epoch.");
+  }
+  for (const days of [-1, 1]) {
+    const nearby = new Date(date.getTime() + days * 86400000);
+    const offsetDifference = nearby.getTimezoneOffset() - date.getTimezoneOffset();
+    if (offsetDifference !== 0) {
+      const alternative = new Date(date.getTime() + offsetDifference * 60000);
+      if (localDateTimeValue(alternative) === normalized) {
+        throw new Error("That local time occurs twice during a clock change. Choose an unambiguous time.");
+      }
+    }
+  }
+  return Math.floor(date.getTime() / 1000);
+}
+
+function withdrawalSchedule(start, end) {
+  const options = { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit", timeZoneName: "short" };
+  const format = (value) => dateFromTimestamp(value).toLocaleString(undefined, options);
+  return `${format(start)} – ${format(end)} (your local time)`;
+}
+
 async function switchToBsc() {
   await window.ethereum.request({
     method: "wallet_switchEthereumChain",
@@ -137,11 +190,16 @@ async function loadGlobalData() {
     $("globalRoi").textContent = `${roi.toString()}%`;
     $("withdrawalFee").textContent = `${withdrawalFee.toString()}%`;
     $("totalUsers").textContent = totalUsers.toString();
-    $("withdrawWindow").textContent = withdrawOpen
-      ? "Open now"
-      : `${withdrawStart.toString()} - ${withdrawEnd.toString()}`;
+    const status = withdrawOpen ? "Open now" : "Closed";
+    const schedule = withdrawalSchedule(withdrawStart, withdrawEnd);
+    $("withdrawWindow").textContent = status;
+    $("withdrawWindowSchedule").textContent = schedule;
+    $("withdrawalWindowInfo").textContent = `${status}. ${schedule}`;
   } catch (error) {
     console.warn(error);
+    $("withdrawWindow").textContent = "Unavailable";
+    $("withdrawWindowSchedule").textContent = "Unable to load withdrawal dates.";
+    $("withdrawalWindowInfo").textContent = "Unable to load the withdrawal window.";
   }
 }
 
@@ -515,8 +573,8 @@ async function loadAdminData() {
     $("investmentFeeInput").value = investmentFee.toString();
     $("withdrawalFeeInput").value = withdrawalFee.toString();
     $("levelIncomeInput").value = levelIncome.toString();
-    $("withdrawStartInput").value = withdrawalStart.toString();
-    $("withdrawEndInput").value = withdrawalEnd.toString();
+    $("withdrawStartInput").value = localDateTimeValue(dateFromTimestamp(withdrawalStart));
+    $("withdrawEndInput").value = localDateTimeValue(dateFromTimestamp(withdrawalEnd));
     $("adminStatus").textContent = "Admin access enabled";
     $("adminControls").disabled = false;
   } catch (error) {
@@ -676,13 +734,16 @@ $("globalBlockButton").addEventListener("click", () => {
   executeAdminAction($("globalBlockButton"), "Global block update", () => contract.setGlobalBlock(nextValue));
 });
 $("saveWithdrawalWindowButton").addEventListener("click", () => {
-  const start = $("withdrawStartInput").value;
-  const end = $("withdrawEndInput").value;
-  if (start === "" || end === "") return toast("Enter both withdrawal timestamps.");
-  if (Number(end) < Number(start)) return toast("Withdrawal end must be after start.");
-  executeAdminAction($("saveWithdrawalWindowButton"), "Withdrawal window update", () =>
-    contract.setWithdrawalWindow(start, end)
-  );
+  try {
+    const start = timestampFromLocalDateTime($("withdrawStartInput").value);
+    const end = timestampFromLocalDateTime($("withdrawEndInput").value);
+    if (end < start) return toast("Withdrawal end must not be before start.");
+    return executeAdminAction($("saveWithdrawalWindowButton"), "Withdrawal window update", () =>
+      contract.setWithdrawalWindow(start, end)
+    );
+  } catch (error) {
+    handleError(error);
+  }
 });
 $("saveGlobalRoiButton").addEventListener("click", () => {
   const value = $("globalRoiInput").value;
