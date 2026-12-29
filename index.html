@@ -3,12 +3,187 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#07111f" />
-    <meta name="description" content="DexMitra digital investment dashboard" />
-    <title>DexMitra | Investment Platform</title>
+    <meta name="theme-color" content="#08110d" />
+    <title>DexMitra Investment Dashboard</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght:wght@400;500;600;700&family=Manrope:wght@600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
-    <div id="app"></div>
-    <script type="module" src="/src/main.js"></script>
+    <div class="shell">
+      <aside class="sidebar">
+        <a class="brand" href="#" aria-label="DexMitra home">
+          <span class="brand-mark">D</span>
+          <span>DexMitra</span>
+        </a>
+
+        <nav class="nav" aria-label="Primary navigation">
+          <button class="nav-item active" type="button" data-section="dashboard">
+            <span class="nav-icon">⌂</span><span>Dashboard</span>
+          </button>
+          <button class="nav-item" type="button" data-section="invest">
+            <span class="nav-icon">↗</span><span>Invest</span>
+          </button>
+          <button class="nav-item" type="button" data-section="withdraw">
+            <span class="nav-icon">↓</span><span>Withdraw</span>
+          </button>
+          <button class="nav-item" type="button" data-section="team">
+            <span class="nav-icon">◎</span><span>My Team</span>
+          </button>
+        </nav>
+
+        <div class="sidebar-foot">
+          <span class="network-dot"></span>
+          BNB Smart Chain
+        </div>
+      </aside>
+
+      <main class="main">
+        <header class="topbar">
+          <button class="menu-button" type="button" aria-label="Open menu">☰</button>
+          <div class="top-actions">
+            <button class="icon-button" type="button" title="Notifications">♢</button>
+            <button id="connectButton" class="connect-button" type="button">Connect Wallet</button>
+          </div>
+        </header>
+
+        <div class="content">
+          <section id="dashboardSection" class="page-section active">
+            <div class="welcome">
+              <div>
+                <p class="eyebrow">OVERVIEW</p>
+                <h1>Welcome back<span id="welcomeName"></span></h1>
+              </div>
+              <button id="refreshButton" class="secondary-button" type="button">↻ Refresh</button>
+            </div>
+
+            <div class="notice" id="notice">
+              <span class="notice-dot"></span>
+              <span id="noticeText">Connect your wallet to view your investment details.</span>
+            </div>
+
+            <div class="stats-grid">
+              <article class="stat-card">
+                <div class="stat-label"><span>Principal Invested</span><span class="stat-icon">◆</span></div>
+                <strong id="totalInvested">0.00</strong>
+                <small id="investedToken">Selected token</small>
+              </article>
+              <article class="stat-card">
+                <div class="stat-label"><span>Total Earned</span><span class="stat-icon">↗</span></div>
+                <strong id="totalEarned">0.00</strong>
+                <small>Lifetime ROI</small>
+              </article>
+              <article class="stat-card">
+                <div class="stat-label"><span>Claimable Income</span><span class="stat-icon">◉</span></div>
+                <strong id="claimableIncome">0.00</strong>
+                <button id="claimRoiButton" class="card-action" type="button" disabled>Claim ROI</button>
+              </article>
+              <article class="stat-card">
+                <div class="stat-label"><span>Pending ROI</span><span class="stat-icon">◷</span></div>
+                <strong id="pendingRoi">0.00</strong>
+                <small>Available to accrue</small>
+              </article>
+            </div>
+
+            <div class="dashboard-grid">
+              <article class="panel account-panel">
+                <div class="panel-header">
+                  <div>
+                    <p class="eyebrow">ACCOUNT</p>
+                    <h2>Investment Summary</h2>
+                  </div>
+                  <label class="token-select">
+                    <span>Token</span>
+                    <select id="tokenSelect"><option value="">Loading...</option></select>
+                  </label>
+                </div>
+
+                <div class="summary-row">
+                  <div><span>Remaining Principal</span><strong id="remainingPrincipal">0.00</strong></div>
+                  <div><span>Principal Withdrawn</span><strong id="principalWithdrawn">0.00</strong></div>
+                  <div><span>Income Withdrawn</span><strong id="incomeWithdrawn">0.00</strong></div>
+                  <div><span>Deposit Count</span><strong id="depositCount">0</strong></div>
+                </div>
+              </article>
+
+              <article class="panel action-panel">
+                <p class="eyebrow">GLOBAL STATUS</p>
+                <h2>Network Overview</h2>
+                <div class="status-list">
+                  <div><span>Global ROI</span><strong id="globalRoi">—</strong></div>
+                  <div><span>Withdrawal Window</span><strong id="withdrawWindow">—</strong></div>
+                  <div><span>Withdrawal Fee</span><strong id="withdrawalFee">—</strong></div>
+                  <div><span>Total Users</span><strong id="totalUsers">—</strong></div>
+                </div>
+              </article>
+            </div>
+          </section>
+
+          <section id="investSection" class="page-section">
+            <div class="welcome"><div><p class="eyebrow">INVESTMENT</p><h1>New Investment</h1></div></div>
+            <div class="form-grid">
+              <article class="panel form-panel">
+                <h2>Invest in a token</h2>
+                <label>Token
+                  <select id="investTokenSelect"><option value="">Loading...</option></select>
+                </label>
+                <label>Amount
+                  <div class="amount-field">
+                    <input id="investAmount" type="number" min="0" step="any" placeholder="0.00" />
+                    <button id="maxInvestButton" type="button">MAX</button>
+                  </div>
+                </label>
+                <div class="balance-row"><span>Wallet balance</span><strong id="walletBalance">—</strong></div>
+                <div class="fee-row"><span>Investment fee</span><strong id="investmentFee">—</strong></div>
+                <button id="investButton" class="primary-button" type="button" disabled>Invest</button>
+              </article>
+
+              <article class="panel form-panel">
+                <h2>Registration</h2>
+                <label>Name<input id="signupName" type="text" maxlength="64" placeholder="Your name" /></label>
+                <label>Mobile<input id="signupMobile" type="text" maxlength="32" placeholder="+1 000 000 0000" /></label>
+                <label>Referrer (optional)<input id="signupReferrer" type="text" placeholder="0x..." /></label>
+                <button id="signupButton" class="secondary-button wide" type="button" disabled>Register</button>
+              </article>
+            </div>
+          </section>
+
+          <section id="withdrawSection" class="page-section">
+            <div class="welcome"><div><p class="eyebrow">WITHDRAWAL</p><h1>Withdraw Funds</h1></div></div>
+            <div class="form-grid">
+              <article class="panel form-panel">
+                <h2>Withdraw Income</h2>
+                <label>Token<select id="incomeTokenSelect"><option value="">Loading...</option></select></label>
+                <div class="available-box"><span>Available</span><strong id="availableIncome">0.00</strong></div>
+                <button id="withdrawIncomeButton" class="primary-button" type="button" disabled>Withdraw Income</button>
+              </article>
+              <article class="panel form-panel">
+                <h2>Withdraw Principal</h2>
+                <label>Token<select id="principalTokenSelect"><option value="">Loading...</option></select></label>
+                <label>Amount<input id="principalAmount" type="number" min="0" step="any" placeholder="0.00" /></label>
+                <div class="available-box"><span>Remaining Principal</span><strong id="availablePrincipal">0.00</strong></div>
+                <button id="withdrawPrincipalButton" class="secondary-button wide" type="button" disabled>Withdraw Principal</button>
+              </article>
+            </div>
+          </section>
+
+          <section id="teamSection" class="page-section">
+            <div class="welcome"><div><p class="eyebrow">COMMUNITY</p><h1>My Team</h1></div></div>
+            <article class="panel team-panel">
+              <div class="empty-team">
+                <span>◎</span>
+                <h2>Your upline chain</h2>
+                <p id="uplineText">Connect a wallet to view the referral chain.</p>
+              </article>
+          </section>
+        </div>
+      </main>
+    </div>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+    <script src="https://cdn.jsdelivr.net/npm/ethers@5.7.2/dist/ethers.umd.min.js"></script>
+    <script src="./app.js"></script>
   </body>
 </html>

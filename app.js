@@ -1,0 +1,454 @@
+const CONTRACT_ADDRESS = "0x2d844f0beAb485e327fDf1C20938303318441F2E";
+const BSC_CHAIN_ID = 56;
+
+const CONTRACT_ABI = [
+  "function accounts(address,address) view returns (uint256 totalInvested,uint256 totalEarned,uint256 principalWithdrawn,uint256 pendingIncome,uint256 totalIncomeWithdrawn,uint256 lastIncomeWithdrawTime,uint256 depositCount)",
+  "function users(address) view returns (bool isRegistered,string name,string mobile,address referrer,bool isHeld,bool isBlocked,uint256 roiRateOverride,uint256 holdStart,uint256 holdEnd)",
+  "function deposits(address,address,uint256) view returns (uint256 original,uint256 accrualBase,uint256 roiRate,uint256 earned,uint256 startTime,uint256 lastClaimTime,bool isActive)",
+  "function getAllowedTokens() view returns (address[] active)",
+  "function getClaimableIncome(address,address) view returns (uint256 pending,uint256 unclaimedRoi,uint256 total)",
+  "function getPendingROI(address,address) view returns (uint256)",
+  "function getRemainingPrincipal(address,address) view returns (uint256)",
+  "function getUpline(address) view returns (address[] chain)",
+  "function globalRoiRate() view returns (uint256)",
+  "function globalHold() view returns (bool)",
+  "function globalHoldStart() view returns (uint256)",
+  "function globalHoldEnd() view returns (uint256)",
+  "function globalBlock() view returns (bool)",
+  "function isWithdrawOpen() view returns (bool)",
+  "function withdrawalFeePct() view returns (uint256)",
+  "function investmentFeePct() view returns (uint256)",
+  "function withdrawWindowStart() view returns (uint256)",
+  "function withdrawWindowEnd() view returns (uint256)",
+  "function totalUsers() view returns (uint256)",
+  "function admin() view returns (address)",
+  "function feeWallet() view returns (address)",
+  "function signUp(string _name,string _mobile,address _referrer)",
+  "function invest(address _token,uint256 _amount)",
+  "function claimROI(address _token)",
+  "function withdrawIncome(address _token)",
+  "function withdrawPrincipal(address _token,uint256 _amount)",
+  "function accrueFor(address _user,address _token)"
+];
+
+const ERC20_ABI = [
+  "function symbol() view returns (string)",
+  "function decimals() view returns (uint8)",
+  "function balanceOf(address) view returns (uint256)",
+  "function allowance(address,address) view returns (uint256)",
+  "function approve(address,uint256) returns (bool)"
+];
+
+let provider;
+let signer;
+let contract;
+let readContract;
+let account;
+let tokenCache = new Map();
+
+const $ = (id) => document.getElementById(id);
+
+function toast(message) {
+  $("toast").textContent = message;
+  $("toast").classList.add("show");
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => $("toast").classList.remove("show"), 3500);
+}
+
+function shortAddress(address) {
+  return `${address.slice(0, 6)}...${address.slice(-4)}`;
+}
+
+function formatUnits(value, decimals = 18, digits = 4) {
+  try {
+    const number = Number(ethers.utils.formatUnits(value, decimals));
+    return number.toLocaleString("en-US", { maximumFractionDigits: digits });
+  } catch {
+    return "0";
+  }
+}
+
+async function switchToBsc() {
+  await window.ethereum.request({
+    method: "wallet_switchEthereumChain",
+    params: [{ chainId: "0x38" }]
+  }).catch(async (error) => {
+    if (error.code === 4902) {
+      await window.ethereum.request({
+        method: "wallet_addEthereumChain",
+        params: [{
+          chainId: "0x38",
+          chainName: "BNB Smart Chain",
+          nativeCurrency: { name: "BNB", symbol: "BNB", decimals: 18 },
+          rpcUrls: ["https://bsc-dataseed.binance.org/"],
+          blockExplorerUrls: ["https://bscscan.com"]
+        }]
+      });
+    } else {
+      throw error;
+    }
+  });
+}
+
+async function getToken(address) {
+  if (!address) return null;
+  if (tokenCache.has(address.toLowerCase())) return tokenCache.get(address.toLowerCase());
+  const token = new ethers.Contract(address, ERC20_ABI, provider);
+  const [symbol, decimals] = await Promise.all([token.symbol(), token.decimals()]);
+  const result = { address, symbol, decimals, contract: token };
+  tokenCache.set(address.toLowerCase(), result);
+  return result;
+}
+
+async function initReadProvider() {
+  provider = window.ethereum
+    ? new ethers.providers.Web3Provider(window.ethereum)
+    : new ethers.providers.JsonRpcProvider("https://bsc-dataseed.binance.org/");
+  readContract = new ethers.Contract(CONTRACT_ADDRESS, CONTRACT_ABI, provider);
+  await loadGlobalData();
+  await loadAllowedTokens();
+}
+
+async function loadGlobalData() {
+  try {
+    const [roi, withdrawStart, withdrawEnd, withdrawalFee, totalUsers, withdrawOpen] =
+      await Promise.all([
+        readContract.globalRoiRate(),
+        readContract.withdrawWindowStart(),
+        readContract.withdrawWindowEnd(),
+        readContract.withdrawalFeePct(),
+        readContract.totalUsers(),
+        readContract.isWithdrawOpen()
+      ]);
+
+    $("globalRoi").textContent = `${roi.toString()} basis/day`;
+    $("withdrawalFee").textContent = `${withdrawalFee.toString()}%`;
+    $("totalUsers").textContent = totalUsers.toString();
+    $("withdrawWindow").textContent = withdrawOpen
+      ? "Open now"
+      : `${withdrawStart.toString()} - ${withdrawEnd.toString()}`;
+  } catch (error) {
+    console.warn(error);
+  }
+}
+
+async function loadAllowedTokens() {
+  try {
+    const addresses = await readContract.getAllowedTokens();
+    const tokens = await Promise.all(addresses.map(getToken));
+    for (const selectId of ["tokenSelect", "investTokenSelect", "incomeTokenSelect", "principalTokenSelect"]) {
+      const select = $(selectId);
+      select.innerHTML = tokens.map((token, index) =>
+        `<option value="${token.address}" ${index === 0 ? "selected" : ""}>${token.symbol}</option>`
+      ).join("");
+    }
+    if (tokens.length) {
+      await refreshAccount();
+      await refreshWalletToken();
+    }
+  } catch (error) {
+    console.error(error);
+    for (const selectId of ["tokenSelect", "investTokenSelect", "incomeTokenSelect", "principalTokenSelect"]) {
+      $(selectId).innerHTML = '<option value="">No active tokens</option>';
+    }
+  }
+}
+
+async function connectWallet() {
+  if (!window.ethereum) {
+    toast("Install MetaMask or another compatible wallet.");
+    window.open("https://metamask.io/download/", "_blank", "noopener");
+    return;
+  }
+
+  try {
+    provider = new ethers.providers.Web3Provider(window.ethereum);
+    const network = await provider.getNetwork();
+    if (network.chainId !== BSC_CHAIN_ID) await switchToBsc();
+
+    await provider.send("eth_requestAccounts", []);
+    signer = provider.getSigner();
+    account = await signer.getAddress();
+    contract = new ethers.Contract(CONTRACT_ADDRESS, CONTRACT_ABI, signer);
+    readContract = contract;
+
+    $("connectButton").textContent = shortAddress(account);
+    $("connectButton").classList.add("connected");
+    $("signupButton").disabled = false;
+    $("investButton").disabled = false;
+    $("withdrawIncomeButton").disabled = false;
+    $("withdrawPrincipalButton").disabled = false;
+    $("noticeText").textContent = `Connected as ${shortAddress(account)} on BNB Smart Chain.`;
+
+    await refreshAccount();
+    await refreshWalletToken();
+    await loadUserInfo();
+  } catch (error) {
+    handleError(error);
+  }
+}
+
+async function refreshAccount() {
+  if (!account) return;
+  const tokenAddress = $("tokenSelect").value;
+  if (!tokenAddress) return;
+  const token = await getToken(tokenAddress);
+  try {
+    const [accountData, claimable, pending, remaining] = await Promise.all([
+      readContract.accounts(account, tokenAddress),
+      readContract.getClaimableIncome(account, tokenAddress),
+      readContract.getPendingROI(account, tokenAddress),
+      readContract.getRemainingPrincipal(account, tokenAddress)
+    ]);
+
+    $("investedToken").textContent = token.symbol;
+    $("totalInvested").textContent = formatUnits(accountData.totalInvested, token.decimals);
+    $("totalEarned").textContent = formatUnits(accountData.totalEarned, token.decimals);
+    $("claimableIncome").textContent = formatUnits(claimable.total, token.decimals);
+    $("pendingRoi").textContent = formatUnits(pending, token.decimals);
+    $("remainingPrincipal").textContent = formatUnits(remaining, token.decimals);
+    $("principalWithdrawn").textContent = formatUnits(accountData.principalWithdrawn, token.decimals);
+    $("incomeWithdrawn").textContent = formatUnits(accountData.totalIncomeWithdrawn, token.decimals);
+    $("depositCount").textContent = accountData.depositCount.toString();
+    $("availableIncome").textContent = formatUnits(claimable.total, token.decimals);
+    $("availablePrincipal").textContent = formatUnits(remaining, token.decimals);
+    $("claimRoiButton").disabled = claimable.total.isZero();
+  } catch (error) {
+    console.warn(error);
+  }
+}
+
+async function refreshWalletToken() {
+  if (!account) return;
+  const tokenAddress = $("investTokenSelect").value;
+  if (!tokenAddress) return;
+  const token = await getToken(tokenAddress);
+  const erc20 = new ethers.Contract(tokenAddress, ERC20_ABI, signer);
+  const [balance, fee] = await Promise.all([
+    erc20.balanceOf(account),
+    readContract.investmentFeePct()
+  ]);
+  $("walletBalance").textContent = `${formatUnits(balance, token.decimals)} ${token.symbol}`;
+  $("investmentFee").textContent = `${fee.toString()}%`;
+  await refreshAccount();
+}
+
+async function loadUserInfo() {
+  if (!account) return;
+  try {
+    const [user, chain] = await Promise.all([
+      readContract.users(account),
+      readContract.getUpline(account)
+    ]);
+    if (user.isRegistered) {
+      $("welcomeName").textContent = `, ${user.name || "Investor"}`;
+    }
+    if (chain.length) {
+      $("uplineText").innerHTML = chain.map((address, index) =>
+        `<strong>Level ${index + 1}</strong> ${shortAddress(address)}`
+      ).join("<br>");
+    } else {
+      $("uplineText").textContent = "No upline has been assigned.";
+    }
+  } catch (error) {
+    console.warn(error);
+  }
+}
+
+async function signUp() {
+  if (!contract) return;
+  const name = $("signupName").value.trim();
+  const mobile = $("signupMobile").value.trim();
+  const referrerInput = $("signupReferrer").value.trim();
+
+  if (!name || !mobile) {
+    toast("Enter your name and mobile number.");
+    return;
+  }
+  if (referrerInput && !ethers.utils.isAddress(referrerInput)) {
+    toast("Enter a valid referrer wallet address.");
+    return;
+  }
+
+  try {
+    setBusy($("signupButton"), true);
+    const referrer = referrerInput || ethers.constants.AddressZero;
+    const tx = await contract.signUp(name, mobile, referrer);
+    toast("Registration submitted. Waiting for confirmation...");
+    await tx.wait();
+    toast("Registration confirmed.");
+    await loadUserInfo();
+  } catch (error) {
+    handleError(error);
+  } finally {
+    setBusy($("signupButton"), false);
+  }
+}
+
+async function invest() {
+  if (!contract) return;
+  const tokenAddress = $("investTokenSelect").value;
+  const amountInput = $("investAmount").value;
+  if (!tokenAddress || !amountInput || Number(amountInput) <= 0) {
+    toast("Choose a token and enter an amount.");
+    return;
+  }
+
+  try {
+    setBusy($("investButton"), true);
+    const token = await getToken(tokenAddress);
+    const amount = ethers.utils.parseUnits(amountInput, token.decimals);
+    const erc20 = new ethers.Contract(tokenAddress, ERC20_ABI, signer);
+    const allowance = await erc20.allowance(account, CONTRACT_ADDRESS);
+
+    if (allowance.lt(amount)) {
+      const approval = await erc20.approve(CONTRACT_ADDRESS, ethers.constants.MaxUint256);
+      toast("Approval submitted. Waiting for confirmation...");
+      await approval.wait();
+    }
+
+    const tx = await contract.invest(tokenAddress, amount);
+    toast("Investment submitted. Waiting for confirmation...");
+    await tx.wait();
+    toast("Investment confirmed.");
+    $("investAmount").value = "";
+    await refreshWalletToken();
+  } catch (error) {
+    handleError(error);
+  } finally {
+    setBusy($("investButton"), false);
+  }
+}
+
+async function claimRoi() {
+  if (!contract) return;
+  const tokenAddress = $("tokenSelect").value;
+  try {
+    setBusy($("claimRoiButton"), true);
+    const tx = await contract.claimROI(tokenAddress);
+    toast("ROI claim submitted...");
+    await tx.wait();
+    toast("ROI claimed successfully.");
+    await refreshAccount();
+  } catch (error) {
+    handleError(error);
+  } finally {
+    setBusy($("claimRoiButton"), false);
+  }
+}
+
+async function withdrawIncome() {
+  if (!contract) return;
+  const tokenAddress = $("incomeTokenSelect").value;
+  try {
+    setBusy($("withdrawIncomeButton"), true);
+    const tx = await contract.withdrawIncome(tokenAddress);
+    toast("Income withdrawal submitted...");
+    await tx.wait();
+    toast("Income withdrawn successfully.");
+    await refreshAccount();
+  } catch (error) {
+    handleError(error);
+  } finally {
+    setBusy($("withdrawIncomeButton"), false);
+  }
+}
+
+async function withdrawPrincipal() {
+  if (!contract) return;
+  const tokenAddress = $("principalTokenSelect").value;
+  const amountInput = $("principalAmount").value;
+  if (!amountInput || Number(amountInput) <= 0) {
+    toast("Enter a principal amount.");
+    return;
+  }
+  try {
+    setBusy($("withdrawPrincipalButton"), true);
+    const token = await getToken(tokenAddress);
+    const amount = ethers.utils.parseUnits(amountInput, token.decimals);
+    const tx = await contract.withdrawPrincipal(tokenAddress, amount);
+    toast("Principal withdrawal submitted...");
+    await tx.wait();
+    toast("Principal withdrawn successfully.");
+    $("principalAmount").value = "";
+    await refreshAccount();
+  } catch (error) {
+    handleError(error);
+  } finally {
+    setBusy($("withdrawPrincipalButton"), false);
+  }
+}
+
+function setBusy(button, busy) {
+  button.disabled = busy;
+  button.dataset.busy = busy ? "true" : "false";
+}
+
+function handleError(error) {
+  console.error(error);
+  const message =
+    error?.reason ||
+    error?.data?.message ||
+    error?.error?.message ||
+    error?.message ||
+    "Transaction failed.";
+  toast(message.length > 180 ? `${message.slice(0, 180)}...` : message);
+}
+
+function setSection(sectionName) {
+  document.querySelectorAll(".nav-item").forEach((item) =>
+    item.classList.toggle("active", item.dataset.section === sectionName)
+  );
+  document.querySelectorAll(".page-section").forEach((section) =>
+    section.classList.toggle("active", section.id === `${sectionName}Section`)
+  );
+  document.querySelector(".sidebar").classList.remove("open");
+}
+
+document.querySelectorAll(".nav-item").forEach((item) => {
+  item.addEventListener("click", () => setSection(item.dataset.section));
+});
+document.querySelector(".menu-button").addEventListener("click", () =>
+  document.querySelector(".sidebar").classList.toggle("open")
+);
+
+$("connectButton").addEventListener("click", connectWallet);
+$("refreshButton").addEventListener("click", async () => {
+  await loadGlobalData();
+  await refreshAccount();
+  await refreshWalletToken();
+  toast("Dashboard refreshed.");
+});
+$("signupButton").addEventListener("click", signUp);
+$("investButton").addEventListener("click", invest);
+$("claimRoiButton").addEventListener("click", claimRoi);
+$("withdrawIncomeButton").addEventListener("click", withdrawIncome);
+$("withdrawPrincipalButton").addEventListener("click", withdrawPrincipal);
+
+$("tokenSelect").addEventListener("change", refreshAccount);
+$("incomeTokenSelect").addEventListener("change", refreshAccount);
+$("principalTokenSelect").addEventListener("change", refreshAccount);
+$("investTokenSelect").addEventListener("change", refreshWalletToken);
+
+$("maxInvestButton").addEventListener("click", async () => {
+  if (!account) return toast("Connect your wallet first.");
+  const tokenAddress = $("investTokenSelect").value;
+  if (!tokenAddress) return;
+  const token = await getToken(tokenAddress);
+  const erc20 = new ethers.Contract(tokenAddress, ERC20_ABI, signer);
+  const balance = await erc20.balanceOf(account);
+  $("investAmount").value = ethers.utils.formatUnits(balance, token.decimals);
+});
+
+if (window.ethereum) {
+  window.ethereum.on("accountsChanged", (accounts) => {
+    if (!accounts.length) window.location.reload();
+    else window.location.reload();
+  });
+  window.ethereum.on("chainChanged", () => window.location.reload());
+}
+
+initReadProvider().catch((error) => {
+  console.error(error);
+  toast("Could not load contract data. Check BNB RPC access.");
+});
