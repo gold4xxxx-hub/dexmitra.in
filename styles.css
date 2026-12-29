@@ -205,7 +205,8 @@ button:disabled { cursor: not-allowed; opacity: .48; }
 .empty-team h2 { color: var(--text); }
 .empty-team p { overflow-wrap: anywhere; }
 
-.admin-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+#adminSection { margin-top: 30px; }
+.admin-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; min-width: 0; margin: 0; border: 0; padding: 0; }
 .admin-status { border-radius: 999px; padding: 8px 12px; background: var(--green-soft); color: var(--green-dark); font-size: 12px; font-weight: 700; }
 .admin-status.denied { background: #fdeeee; color: var(--danger); }
 .button-row { display: flex; gap: 10px; }

@@ -23,6 +23,19 @@ const CONTRACT_ABI = [
   "function totalUsers() view returns (uint256)",
   "function admin() view returns (address)",
   "function feeWallet() view returns (address)",
+  "function levelIncomePermille() view returns (uint256)",
+  "function addToken(address _token)",
+  "function removeToken(address _token)",
+  "function setInvestmentFee(uint256 _pct)",
+  "function setWithdrawalFee(uint256 _pct)",
+  "function setLevelIncomePermille(uint256 _permille)",
+  "function setGlobalHold(bool _hold)",
+  "function setGlobalBlock(bool _block)",
+  "function setWithdrawalWindow(uint256 _start,uint256 _end)",
+  "function setGlobalRoiRate(uint256 _rate)",
+  "function setUserRoiRate(address _user,uint256 _rate)",
+  "function setUserHold(address _user,bool _hold)",
+  "function setUserBlock(address _user,bool _block)",
   "function signUp(string _name,string _mobile,address _referrer)",
   "function invest(address _token,uint256 _amount)",
   "function claimROI(address _token)",
@@ -164,6 +177,9 @@ async function connectWallet() {
   if (connecting) return;
   connecting = true;
   $("connectButton").disabled = true;
+  isAdmin = false;
+  $("adminControls").disabled = true;
+  updateAdminVisibility();
   try {
     const accounts = await window.ethereum.request({ method: "eth_requestAccounts" });
     if (!accounts.length) throw new Error("No wallet account was selected.");
@@ -187,8 +203,8 @@ async function connectWallet() {
     $("withdrawPrincipalButton").disabled = false;
     $("noticeText").textContent = `Connected as ${shortAddress(account)} on BNB Smart Chain.`;
 
-    await loadUserInfo();
     await checkAdminAccess();
+    await loadUserInfo();
     await loadGlobalData();
     await loadAllowedTokens();
   } catch (error) {
@@ -433,31 +449,45 @@ function handleError(error) {
 }
 
 let isAdmin = false;
+let userControlAddress = null;
+
+function updateAdminVisibility() {
+  $("adminSection").classList.toggle("active", isAdmin && $("dashboardSection").classList.contains("active"));
+}
 
 async function checkAdminAccess() {
+  isAdmin = false;
+  $("adminControls").disabled = true;
+  updateAdminVisibility();
   if (!account || !contract) {
-    isAdmin = false;
-    document.querySelector(".admin-nav").hidden = true;
     return;
   }
 
   try {
-    const adminAddress = await readContract.admin();
-    isAdmin = adminAddress.toLowerCase() === account.toLowerCase();
-    document.querySelector(".admin-nav").hidden = !isAdmin;
+    const [adminAddress, chainId, accounts] = await Promise.all([
+      readContract.admin(),
+      window.ethereum.request({ method: "eth_chainId" }),
+      window.ethereum.request({ method: "eth_accounts" })
+    ]);
+    isAdmin = Number(chainId) === BSC_CHAIN_ID && Boolean(accounts[0]) &&
+      accounts[0].toLowerCase() === account.toLowerCase() &&
+      adminAddress.toLowerCase() === account.toLowerCase();
+    updateAdminVisibility();
     $("adminStatus").textContent = isAdmin ? "Admin access enabled" : "Access denied";
     $("adminStatus").classList.toggle("denied", !isAdmin);
     if (isAdmin) await loadAdminData();
   } catch (error) {
     isAdmin = false;
-    document.querySelector(".admin-nav").hidden = true;
+    updateAdminVisibility();
     $("adminStatus").textContent = "Unable to verify access";
     $("adminStatus").classList.add("denied");
+    handleError(error);
   }
 }
 
 async function loadAdminData() {
   if (!isAdmin) return;
+  $("adminControls").disabled = true;
   try {
     const [
       globalHold,
@@ -487,7 +517,10 @@ async function loadAdminData() {
     $("levelIncomeInput").value = levelIncome.toString();
     $("withdrawStartInput").value = withdrawalStart.toString();
     $("withdrawEndInput").value = withdrawalEnd.toString();
+    $("adminStatus").textContent = "Admin access enabled";
+    $("adminControls").disabled = false;
   } catch (error) {
+    $("adminStatus").textContent = "Unable to load settings. Refresh to retry.";
     handleError(error);
   }
 }
@@ -507,6 +540,19 @@ async function executeAdminAction(button, message, action) {
   }
   try {
     setBusy(button, true);
+    const [chainId, accounts, adminAddress] = await Promise.all([
+      window.ethereum.request({ method: "eth_chainId" }),
+      window.ethereum.request({ method: "eth_accounts" }),
+      readContract.admin()
+    ]);
+    if (Number(chainId) !== BSC_CHAIN_ID || !accounts[0] ||
+        accounts[0].toLowerCase() !== account.toLowerCase() ||
+        adminAddress.toLowerCase() !== account.toLowerCase()) {
+      isAdmin = false;
+      $("adminControls").disabled = true;
+      updateAdminVisibility();
+      throw new Error("Admin account or network changed. Reconnect your wallet.");
+    }
     const tx = await action();
     toast(`${message} Waiting for confirmation...`);
     await tx.wait();
@@ -517,6 +563,9 @@ async function executeAdminAction(button, message, action) {
     handleError(error);
   } finally {
     setBusy(button, false);
+    if ((button === $("holdUserButton") || button === $("blockUserButton")) && !userControlAddress) {
+      button.disabled = true;
+    }
   }
 }
 
@@ -531,13 +580,20 @@ function requireAddress(inputId, label) {
 
 async function loadUserControlState() {
   if (!isAdmin) return;
+  userControlAddress = null;
+  $("holdUserButton").disabled = true;
+  $("blockUserButton").disabled = true;
   const address = requireAddress("adminUserAddress", "user wallet");
   if (!address) return;
   const user = await readContract.users(address);
+  if ($("adminUserAddress").value.trim().toLowerCase() !== address.toLowerCase()) return;
+  userControlAddress = address.toLowerCase();
   setToggle("holdUserButton", user.isHeld);
   setToggle("blockUserButton", user.isBlocked);
   $("holdUserButton").textContent = user.isHeld ? "Release User" : "Hold User";
   $("blockUserButton").textContent = user.isBlocked ? "Unblock User" : "Block User";
+  $("holdUserButton").disabled = false;
+  $("blockUserButton").disabled = false;
 }
 
 function setSection(sectionName) {
@@ -547,6 +603,7 @@ function setSection(sectionName) {
   document.querySelectorAll(".page-section").forEach((section) =>
     section.classList.toggle("active", section.id === `${sectionName}Section`)
   );
+  updateAdminVisibility();
   document.querySelector(".sidebar").classList.remove("open");
 }
 
@@ -558,6 +615,7 @@ document.querySelector(".menu-button").addEventListener("click", () =>
 );
 
 $("connectButton").addEventListener("click", connectWallet);
+$("refreshAdminButton").addEventListener("click", checkAdminAccess);
 $("refreshButton").addEventListener("click", async () => {
   await loadGlobalData();
   await refreshAccount();
@@ -639,6 +697,11 @@ $("saveUserRoiButton").addEventListener("click", () => {
 });
 $("adminUserAddress").addEventListener("change", () => {
   loadUserControlState().catch(handleError);
+});
+$("adminUserAddress").addEventListener("input", () => {
+  userControlAddress = null;
+  $("holdUserButton").disabled = true;
+  $("blockUserButton").disabled = true;
 });
 $("holdUserButton").addEventListener("click", () => {
   const address = requireAddress("adminUserAddress", "user wallet");

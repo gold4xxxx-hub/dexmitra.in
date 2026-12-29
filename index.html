@@ -34,9 +34,6 @@
           <button class="nav-item" type="button" data-section="team">
             <span class="nav-icon">◎</span><span>My Team</span>
           </button>
-          <button class="nav-item admin-nav" type="button" data-section="admin" hidden>
-            <span class="nav-icon">⚙</span><span>Admin</span>
-          </button>
         </nav>
 
         <div class="sidebar-foot">
@@ -196,10 +193,13 @@
           <section id="adminSection" class="page-section">
             <div class="welcome">
               <div><p class="eyebrow">ADMINISTRATION</p><h1>Contract Management</h1></div>
-              <span id="adminStatus" class="admin-status">Checking access...</span>
+              <div>
+                <span id="adminStatus" class="admin-status" role="status">Checking access...</span>
+                <button id="refreshAdminButton" class="secondary-button" type="button">Refresh</button>
+              </div>
             </div>
 
-            <div class="admin-grid">
+            <fieldset id="adminControls" class="admin-grid" disabled>
               <article class="panel form-panel">
                 <h2>Token Management</h2>
                 <label>Token address
@@ -267,11 +267,11 @@
                   <input id="adminUserAddress" type="text" placeholder="0x..." />
                 </label>
                 <div class="button-row">
-                  <button id="holdUserButton" class="secondary-button" type="button" data-value="false">Hold User</button>
-                  <button id="blockUserButton" class="secondary-button" type="button" data-value="false">Block User</button>
+                  <button id="holdUserButton" class="secondary-button" type="button" data-value="false" disabled>Hold User</button>
+                  <button id="blockUserButton" class="secondary-button" type="button" data-value="false" disabled>Block User</button>
                 </div>
               </article>
-            </div>
+            </fieldset>
           </section>
         </div>
       </main>

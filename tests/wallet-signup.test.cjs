@@ -14,17 +14,25 @@ const zeroAddress = "0x0000000000000000000000000000000000000000";
 function setup(options = {}) {
   const elements = {};
   for (const match of html.matchAll(/id="([^"]+)"/g)) {
+    const classes = new Set(match[1] === "dashboardSection" ? ["active"] : []);
     elements[match[1]] = {
       value: "",
       textContent: "",
       innerHTML: "",
       disabled: match[0] === 'id="signupButton"',
       dataset: {},
-      classList: { add() {}, remove() {}, toggle() {} },
+      classList: {
+        add: (value) => classes.add(value),
+        remove: (value) => classes.delete(value),
+        contains: (value) => classes.has(value),
+        toggle(value, enabled) {
+          if (enabled === undefined ? !classes.has(value) : enabled) classes.add(value);
+          else classes.delete(value);
+        }
+      },
       addEventListener() {}
     };
   }
-  const adminNav = { hidden: true };
   let chainId = options.chainId || "0x38";
   let currentWallet = wallet;
   let isRegistered = Boolean(options.registered);
@@ -47,6 +55,10 @@ function setup(options = {}) {
   const number = { toString: () => "0" };
   class Contract {
     async globalRoiRate() { return number; }
+    async globalHold() { return false; }
+    async globalBlock() { return false; }
+    async investmentFeePct() { return number; }
+    async levelIncomePermille() { return number; }
     async withdrawWindowStart() { return number; }
     async withdrawWindowEnd() { return number; }
     async withdrawalFeePct() { return number; }
@@ -58,7 +70,14 @@ function setup(options = {}) {
       return { isRegistered, name: "Test" };
     }
     async getUpline() { return []; }
-    async admin() { return otherWallet; }
+    async admin() {
+      if (options.adminReadError) throw new Error("Admin lookup failed");
+      return options.admin ? wallet : otherWallet;
+    }
+    async setInvestmentFee(value) {
+      transaction = ["setInvestmentFee", value];
+      return { wait: async () => {} };
+    }
     async signUp(...args) {
       transaction = args;
       if (options.rejectTransaction) throw new Error("Transaction rejected");
@@ -71,7 +90,7 @@ function setup(options = {}) {
   const context = vm.createContext({
     document: {
       getElementById: (id) => elements[id],
-      querySelector: (selector) => selector === ".admin-nav" ? adminNav : { addEventListener() {}, classList: { toggle() {}, remove() {} } },
+      querySelector: () => ({ addEventListener() {}, classList: { toggle() {}, remove() {} } }),
       querySelectorAll: () => []
     },
     window: { ethereum, location: { reload() { reloads += 1; } }, open() {} },
@@ -135,4 +154,43 @@ test("a rejected registration remains available to retry", async () => {
   await app.run("signUp()");
   assert.equal(app.elements.signupButton.disabled, false);
   assert.match(app.elements.signupStatus.textContent, /not confirmed/);
+});
+
+test("admin controls are shown only on the dashboard for the verified admin", async () => {
+  for (const options of [{}, { adminReadError: true }]) {
+    const app = setup(options);
+    await app.run("connectWallet()");
+    assert.equal(app.elements.adminSection.classList.contains("active"), false);
+    assert.equal(app.elements.adminControls.disabled, true);
+  }
+  const app = setup({ admin: true });
+  assert.equal(app.elements.adminSection.classList.contains("active"), false);
+  await app.run("connectWallet()");
+  assert.equal(app.elements.adminSection.classList.contains("active"), true);
+  assert.equal(app.elements.adminControls.disabled, false);
+  app.elements.dashboardSection.classList.remove("active");
+  app.run("updateAdminVisibility()");
+  assert.equal(app.elements.adminSection.classList.contains("active"), false);
+});
+
+test("admin transactions recheck the wallet and use the admin ABI", async () => {
+  const app = setup({ admin: true });
+  await app.run("connectWallet()");
+  const methods = app.run("CONTRACT_ABI").filter((entry) => entry.includes("function "));
+  for (const method of [
+    "levelIncomePermille", "addToken", "removeToken", "setInvestmentFee",
+    "setWithdrawalFee", "setLevelIncomePermille", "setGlobalHold", "setGlobalBlock",
+    "setWithdrawalWindow", "setGlobalRoiRate", "setUserRoiRate", "setUserHold", "setUserBlock"
+  ]) {
+    assert.ok(methods.some((entry) => entry.startsWith(`function ${method}(`)), `${method} missing from ABI`);
+  }
+  await app.run('executeAdminAction($("saveInvestmentFeeButton"), "Fee update", () => contract.setInvestmentFee("5"))');
+  assert.deepEqual(Array.from(app.getTransaction()), ["setInvestmentFee", "5"]);
+
+  const changed = setup({ admin: true });
+  await changed.run("connectWallet()");
+  changed.setWallet(otherWallet);
+  await changed.run('executeAdminAction($("saveInvestmentFeeButton"), "Fee update", () => contract.setInvestmentFee("5"))');
+  assert.equal(changed.getTransaction(), undefined);
+  assert.equal(changed.elements.adminSection.classList.contains("active"), false);
 });
