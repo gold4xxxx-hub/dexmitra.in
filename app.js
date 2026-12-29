@@ -45,6 +45,8 @@ let contract;
 let readContract;
 let account;
 let tokenCache = new Map();
+let connecting = false;
+let registered = null;
 
 const $ = (id) => document.getElementById(id);
 
@@ -101,9 +103,7 @@ async function getToken(address) {
 }
 
 async function initReadProvider() {
-  provider = window.ethereum
-    ? new ethers.providers.Web3Provider(window.ethereum)
-    : new ethers.providers.JsonRpcProvider("https://bsc-dataseed.binance.org/");
+  provider = new ethers.providers.JsonRpcProvider("https://bsc-dataseed.binance.org/");
   readContract = new ethers.Contract(CONTRACT_ADDRESS, CONTRACT_ABI, provider);
   await loadGlobalData();
   await loadAllowedTokens();
@@ -161,31 +161,41 @@ async function connectWallet() {
     return;
   }
 
+  if (connecting) return;
+  connecting = true;
+  $("connectButton").disabled = true;
   try {
-    provider = new ethers.providers.Web3Provider(window.ethereum);
-    const network = await provider.getNetwork();
-    if (network.chainId !== BSC_CHAIN_ID) await switchToBsc();
+    const accounts = await window.ethereum.request({ method: "eth_requestAccounts" });
+    if (!accounts.length) throw new Error("No wallet account was selected.");
+    const chainId = await window.ethereum.request({ method: "eth_chainId" });
+    if (Number(chainId) !== BSC_CHAIN_ID) await switchToBsc();
+    if (Number(await window.ethereum.request({ method: "eth_chainId" })) !== BSC_CHAIN_ID) {
+      throw new Error("Switch your wallet to BNB Smart Chain to continue.");
+    }
 
-    await provider.send("eth_requestAccounts", []);
+    provider = new ethers.providers.Web3Provider(window.ethereum);
     signer = provider.getSigner();
     account = await signer.getAddress();
     contract = new ethers.Contract(CONTRACT_ADDRESS, CONTRACT_ABI, signer);
     readContract = contract;
+    tokenCache.clear();
 
     $("connectButton").textContent = shortAddress(account);
     $("connectButton").classList.add("connected");
-    $("signupButton").disabled = false;
     $("investButton").disabled = false;
     $("withdrawIncomeButton").disabled = false;
     $("withdrawPrincipalButton").disabled = false;
     $("noticeText").textContent = `Connected as ${shortAddress(account)} on BNB Smart Chain.`;
 
-    await refreshAccount();
-    await refreshWalletToken();
     await loadUserInfo();
     await checkAdminAccess();
+    await loadGlobalData();
+    await loadAllowedTokens();
   } catch (error) {
     handleError(error);
+  } finally {
+    connecting = false;
+    $("connectButton").disabled = false;
   }
 }
 
@@ -237,13 +247,25 @@ async function refreshWalletToken() {
 async function loadUserInfo() {
   if (!account) return;
   try {
-    const [user, chain] = await Promise.all([
-      readContract.users(account),
-      readContract.getUpline(account)
-    ]);
-    if (user.isRegistered) {
+    const user = await readContract.users(account);
+    registered = user.isRegistered;
+    $("signupButton").disabled = registered;
+    $("signupStatus").textContent = registered
+      ? "This wallet is already registered."
+      : "Wallet connected. Complete the form to register.";
+    if (registered) {
       $("welcomeName").textContent = `, ${user.name || "Investor"}`;
+    } else {
+      $("welcomeName").textContent = "";
     }
+  } catch (error) {
+    registered = null;
+    $("signupButton").disabled = true;
+    $("signupStatus").textContent = "Could not check registration. Reconnect your wallet and try again.";
+    handleError(error);
+  }
+  try {
+    const chain = await readContract.getUpline(account);
     if (chain.length) {
       $("uplineText").innerHTML = chain.map((address, index) =>
         `<strong>Level ${index + 1}</strong> ${shortAddress(address)}`
@@ -253,11 +275,15 @@ async function loadUserInfo() {
     }
   } catch (error) {
     console.warn(error);
+    $("uplineText").textContent = "Unable to load your upline.";
   }
 }
 
 async function signUp() {
-  if (!contract) return;
+  if (!contract || registered !== false) {
+    toast(registered ? "This wallet is already registered." : "Connect your wallet and check registration first.");
+    return;
+  }
   const name = $("signupName").value.trim();
   const mobile = $("signupMobile").value.trim();
   const referrerInput = $("signupReferrer").value.trim();
@@ -273,16 +299,26 @@ async function signUp() {
 
   try {
     setBusy($("signupButton"), true);
+    const [chainId, accounts] = await Promise.all([
+      window.ethereum.request({ method: "eth_chainId" }),
+      window.ethereum.request({ method: "eth_accounts" })
+    ]);
+    if (Number(chainId) !== BSC_CHAIN_ID || !accounts[0] || accounts[0].toLowerCase() !== account.toLowerCase()) {
+      throw new Error("Wallet account or network changed. Reconnect your wallet.");
+    }
     const referrer = referrerInput || ethers.constants.AddressZero;
     const tx = await contract.signUp(name, mobile, referrer);
+    $("signupStatus").textContent = "Registration submitted. Waiting for confirmation...";
     toast("Registration submitted. Waiting for confirmation...");
     await tx.wait();
+    registered = true;
     toast("Registration confirmed.");
     await loadUserInfo();
   } catch (error) {
+    $("signupStatus").textContent = "Registration was not confirmed. Please try again.";
     handleError(error);
   } finally {
-    setBusy($("signupButton"), false);
+    setBusy($("signupButton"), registered !== false);
   }
 }
 
@@ -618,11 +654,12 @@ $("blockUserButton").addEventListener("click", () => {
 });
 
 if (window.ethereum) {
-  window.ethereum.on("accountsChanged", (accounts) => {
-    if (!accounts.length) window.location.reload();
-    else window.location.reload();
+  window.ethereum.on("accountsChanged", () => {
+    if (!connecting) window.location.reload();
   });
-  window.ethereum.on("chainChanged", () => window.location.reload());
+  window.ethereum.on("chainChanged", () => {
+    if (!connecting) window.location.reload();
+  });
 }
 
 initReadProvider().catch((error) => {

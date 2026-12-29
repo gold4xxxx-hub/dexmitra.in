@@ -22,6 +22,9 @@
           <button class="nav-item active" type="button" data-section="dashboard">
             <span class="nav-icon">⌂</span><span>Dashboard</span>
           </button>
+          <button class="nav-item" type="button" data-section="signup">
+            <span class="nav-icon">＋</span><span>Sign Up</span>
+          </button>
           <button class="nav-item" type="button" data-section="invest">
             <span class="nav-icon">↗</span><span>Invest</span>
           </button>
@@ -123,6 +126,21 @@
             </div>
           </section>
 
+          <section id="signupSection" class="page-section">
+            <div class="welcome"><div><p class="eyebrow">GET STARTED</p><h1>Sign Up</h1></div></div>
+            <div class="form-grid">
+              <article class="panel form-panel">
+                <h2>Register your wallet</h2>
+                <p id="signupStatus" class="form-help" role="status">Connect your wallet to check your registration.</p>
+                <p class="form-help">Your name and mobile number will be stored publicly on the blockchain.</p>
+                <label>Name<input id="signupName" type="text" maxlength="64" autocomplete="name" placeholder="Your name" /></label>
+                <label>Mobile<input id="signupMobile" type="tel" maxlength="32" autocomplete="tel" placeholder="+1 000 000 0000" /></label>
+                <label>Referrer (optional)<input id="signupReferrer" type="text" placeholder="0x..." /></label>
+                <button id="signupButton" class="primary-button wide" type="button" disabled>Register</button>
+              </article>
+            </div>
+          </section>
+
           <section id="investSection" class="page-section">
             <div class="welcome"><div><p class="eyebrow">INVESTMENT</p><h1>New Investment</h1></div></div>
             <div class="form-grid">
@@ -142,13 +160,6 @@
                 <button id="investButton" class="primary-button" type="button" disabled>Invest</button>
               </article>
 
-              <article class="panel form-panel">
-                <h2>Registration</h2>
-                <label>Name<input id="signupName" type="text" maxlength="64" placeholder="Your name" /></label>
-                <label>Mobile<input id="signupMobile" type="text" maxlength="32" placeholder="+1 000 000 0000" /></label>
-                <label>Referrer (optional)<input id="signupReferrer" type="text" placeholder="0x..." /></label>
-                <button id="signupButton" class="secondary-button wide" type="button" disabled>Register</button>
-              </article>
             </div>
           </section>
 
