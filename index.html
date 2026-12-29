@@ -31,6 +31,9 @@
           <button class="nav-item" type="button" data-section="team">
             <span class="nav-icon">◎</span><span>My Team</span>
           </button>
+          <button class="nav-item admin-nav" type="button" data-section="admin" hidden>
+            <span class="nav-icon">⚙</span><span>Admin</span>
+          </button>
         </nav>
 
         <div class="sidebar-foot">
@@ -175,7 +178,89 @@
                 <span>◎</span>
                 <h2>Your upline chain</h2>
                 <p id="uplineText">Connect a wallet to view the referral chain.</p>
+              </div>
+            </article>
+          </section>
+
+          <section id="adminSection" class="page-section">
+            <div class="welcome">
+              <div><p class="eyebrow">ADMINISTRATION</p><h1>Contract Management</h1></div>
+              <span id="adminStatus" class="admin-status">Checking access...</span>
+            </div>
+
+            <div class="admin-grid">
+              <article class="panel form-panel">
+                <h2>Token Management</h2>
+                <label>Token address
+                  <input id="adminTokenAddress" type="text" placeholder="0x..." />
+                </label>
+                <div class="button-row">
+                  <button id="addTokenButton" class="primary-button" type="button">Add Token</button>
+                  <button id="removeTokenButton" class="secondary-button" type="button">Remove Token</button>
+                </div>
               </article>
+
+              <article class="panel form-panel">
+                <h2>Fees and Level Income</h2>
+                <label>Investment fee (%)
+                  <input id="investmentFeeInput" type="number" min="0" step="1" placeholder="0" />
+                </label>
+                <button id="saveInvestmentFeeButton" class="secondary-button wide" type="button">Update Investment Fee</button>
+                <label>Withdrawal fee (%)
+                  <input id="withdrawalFeeInput" type="number" min="0" step="1" placeholder="0" />
+                </label>
+                <button id="saveWithdrawalFeeButton" class="secondary-button wide" type="button">Update Withdrawal Fee</button>
+                <label>Level income (permille)
+                  <input id="levelIncomeInput" type="number" min="0" step="1" placeholder="0" />
+                </label>
+                <button id="saveLevelIncomeButton" class="secondary-button wide" type="button">Update Level Income</button>
+              </article>
+
+              <article class="panel form-panel">
+                <h2>Global Controls</h2>
+                <div class="toggle-row">
+                  <span>Global hold</span>
+                  <button id="globalHoldButton" class="secondary-button" type="button" data-value="false">Enable</button>
+                </div>
+                <div class="toggle-row">
+                  <span>Global block</span>
+                  <button id="globalBlockButton" class="secondary-button" type="button" data-value="false">Enable</button>
+                </div>
+                <label>Withdrawal start (Unix timestamp)
+                  <input id="withdrawStartInput" type="number" min="0" step="1" placeholder="0" />
+                </label>
+                <label>Withdrawal end (Unix timestamp)
+                  <input id="withdrawEndInput" type="number" min="0" step="1" placeholder="0" />
+                </label>
+                <button id="saveWithdrawalWindowButton" class="secondary-button wide" type="button">Set Withdrawal Window</button>
+              </article>
+
+              <article class="panel form-panel">
+                <h2>ROI Controls</h2>
+                <label>Global ROI rate
+                  <input id="globalRoiInput" type="number" min="0" step="1" placeholder="0" />
+                </label>
+                <button id="saveGlobalRoiButton" class="secondary-button wide" type="button">Update Global ROI</button>
+                <label>User wallet
+                  <input id="userRoiAddress" type="text" placeholder="0x..." />
+                </label>
+                <label>User ROI rate
+                  <input id="userRoiInput" type="number" min="0" step="1" placeholder="0" />
+                </label>
+                <button id="saveUserRoiButton" class="secondary-button wide" type="button">Update User ROI</button>
+              </article>
+
+              <article class="panel form-panel admin-span-2">
+                <h2>User Controls</h2>
+                <label>User wallet
+                  <input id="adminUserAddress" type="text" placeholder="0x..." />
+                </label>
+                <div class="button-row">
+                  <button id="holdUserButton" class="secondary-button" type="button" data-value="false">Hold User</button>
+                  <button id="blockUserButton" class="secondary-button" type="button" data-value="false">Block User</button>
+                </div>
+              </article>
+            </div>
           </section>
         </div>
       </main>

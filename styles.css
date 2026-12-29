@@ -204,6 +204,14 @@ button:disabled { cursor: not-allowed; opacity: .48; }
 .empty-team h2 { color: var(--text); }
 .empty-team p { overflow-wrap: anywhere; }
 
+.admin-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.admin-status { border-radius: 999px; padding: 8px 12px; background: var(--green-soft); color: var(--green-dark); font-size: 12px; font-weight: 700; }
+.admin-status.denied { background: #fdeeee; color: var(--danger); }
+.button-row { display: flex; gap: 10px; }
+.toggle-row { min-height: 44px; display: flex; align-items: center; justify-content: space-between; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px 6px 12px; color: var(--muted); font-size: 13px; }
+.toggle-row button { min-height: 32px; }
+.admin-span-2 { grid-column: 1 / -1; }
+
 .toast {
   position: fixed;
   right: 24px;
@@ -235,7 +243,8 @@ button:disabled { cursor: not-allowed; opacity: .48; }
   .menu-button { display: block; }
   .content { padding: 24px 18px 36px; }
   .welcome h1 { font-size: 24px; }
-  .stats-grid, .form-grid { grid-template-columns: 1fr; }
+  .stats-grid, .form-grid, .admin-grid { grid-template-columns: 1fr; }
+  .admin-span-2 { grid-column: auto; }
   .summary-row { grid-template-columns: 1fr; }
   .summary-row div:nth-child(odd) { border-right: 0; }
   .summary-row div:nth-child(-n+3) { border-bottom: 1px solid var(--line); }

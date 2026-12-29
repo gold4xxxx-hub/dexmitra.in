@@ -183,6 +183,7 @@ async function connectWallet() {
     await refreshAccount();
     await refreshWalletToken();
     await loadUserInfo();
+    await checkAdminAccess();
   } catch (error) {
     handleError(error);
   }
@@ -395,6 +396,114 @@ function handleError(error) {
   toast(message.length > 180 ? `${message.slice(0, 180)}...` : message);
 }
 
+let isAdmin = false;
+
+async function checkAdminAccess() {
+  if (!account || !contract) {
+    isAdmin = false;
+    document.querySelector(".admin-nav").hidden = true;
+    return;
+  }
+
+  try {
+    const adminAddress = await readContract.admin();
+    isAdmin = adminAddress.toLowerCase() === account.toLowerCase();
+    document.querySelector(".admin-nav").hidden = !isAdmin;
+    $("adminStatus").textContent = isAdmin ? "Admin access enabled" : "Access denied";
+    $("adminStatus").classList.toggle("denied", !isAdmin);
+    if (isAdmin) await loadAdminData();
+  } catch (error) {
+    isAdmin = false;
+    document.querySelector(".admin-nav").hidden = true;
+    $("adminStatus").textContent = "Unable to verify access";
+    $("adminStatus").classList.add("denied");
+  }
+}
+
+async function loadAdminData() {
+  if (!isAdmin) return;
+  try {
+    const [
+      globalHold,
+      globalBlock,
+      globalRoi,
+      investmentFee,
+      withdrawalFee,
+      levelIncome,
+      withdrawalStart,
+      withdrawalEnd
+    ] = await Promise.all([
+      readContract.globalHold(),
+      readContract.globalBlock(),
+      readContract.globalRoiRate(),
+      readContract.investmentFeePct(),
+      readContract.withdrawalFeePct(),
+      readContract.levelIncomePermille(),
+      readContract.withdrawWindowStart(),
+      readContract.withdrawWindowEnd()
+    ]);
+
+    setToggle("globalHoldButton", globalHold);
+    setToggle("globalBlockButton", globalBlock);
+    $("globalRoiInput").value = globalRoi.toString();
+    $("investmentFeeInput").value = investmentFee.toString();
+    $("withdrawalFeeInput").value = withdrawalFee.toString();
+    $("levelIncomeInput").value = levelIncome.toString();
+    $("withdrawStartInput").value = withdrawalStart.toString();
+    $("withdrawEndInput").value = withdrawalEnd.toString();
+  } catch (error) {
+    handleError(error);
+  }
+}
+
+function setToggle(buttonId, value) {
+  const button = $(buttonId);
+  button.dataset.value = value ? "true" : "false";
+  button.textContent = value ? "Disable" : "Enable";
+  button.classList.toggle("primary-button", value);
+  button.classList.toggle("secondary-button", !value);
+}
+
+async function executeAdminAction(button, message, action) {
+  if (!isAdmin) {
+    toast("Only the contract admin wallet can perform this action.");
+    return;
+  }
+  try {
+    setBusy(button, true);
+    const tx = await action();
+    toast(`${message} Waiting for confirmation...`);
+    await tx.wait();
+    toast(`${message} confirmed.`);
+    await loadAdminData();
+    if ($("adminUserAddress").value) await loadUserControlState();
+  } catch (error) {
+    handleError(error);
+  } finally {
+    setBusy(button, false);
+  }
+}
+
+function requireAddress(inputId, label) {
+  const value = $(inputId).value.trim();
+  if (!ethers.utils.isAddress(value)) {
+    toast(`Enter a valid ${label}.`);
+    return null;
+  }
+  return value;
+}
+
+async function loadUserControlState() {
+  if (!isAdmin) return;
+  const address = requireAddress("adminUserAddress", "user wallet");
+  if (!address) return;
+  const user = await readContract.users(address);
+  setToggle("holdUserButton", user.isHeld);
+  setToggle("blockUserButton", user.isBlocked);
+  $("holdUserButton").textContent = user.isHeld ? "Release User" : "Hold User";
+  $("blockUserButton").textContent = user.isBlocked ? "Unblock User" : "Block User";
+}
+
 function setSection(sectionName) {
   document.querySelectorAll(".nav-item").forEach((item) =>
     item.classList.toggle("active", item.dataset.section === sectionName)
@@ -438,6 +547,74 @@ $("maxInvestButton").addEventListener("click", async () => {
   const erc20 = new ethers.Contract(tokenAddress, ERC20_ABI, signer);
   const balance = await erc20.balanceOf(account);
   $("investAmount").value = ethers.utils.formatUnits(balance, token.decimals);
+});
+
+$("addTokenButton").addEventListener("click", () => {
+  const address = requireAddress("adminTokenAddress", "token address");
+  if (address) executeAdminAction($("addTokenButton"), "Token addition", () => contract.addToken(address));
+});
+$("removeTokenButton").addEventListener("click", () => {
+  const address = requireAddress("adminTokenAddress", "token address");
+  if (address) executeAdminAction($("removeTokenButton"), "Token removal", () => contract.removeToken(address));
+});
+$("saveInvestmentFeeButton").addEventListener("click", () => {
+  const value = $("investmentFeeInput").value;
+  if (value === "") return toast("Enter an investment fee.");
+  executeAdminAction($("saveInvestmentFeeButton"), "Investment fee update", () => contract.setInvestmentFee(value));
+});
+$("saveWithdrawalFeeButton").addEventListener("click", () => {
+  const value = $("withdrawalFeeInput").value;
+  if (value === "") return toast("Enter a withdrawal fee.");
+  executeAdminAction($("saveWithdrawalFeeButton"), "Withdrawal fee update", () => contract.setWithdrawalFee(value));
+});
+$("saveLevelIncomeButton").addEventListener("click", () => {
+  const value = $("levelIncomeInput").value;
+  if (value === "") return toast("Enter a level income permille.");
+  executeAdminAction($("saveLevelIncomeButton"), "Level income update", () => contract.setLevelIncomePermille(value));
+});
+$("globalHoldButton").addEventListener("click", () => {
+  const nextValue = $("globalHoldButton").dataset.value !== "true";
+  executeAdminAction($("globalHoldButton"), "Global hold update", () => contract.setGlobalHold(nextValue));
+});
+$("globalBlockButton").addEventListener("click", () => {
+  const nextValue = $("globalBlockButton").dataset.value !== "true";
+  executeAdminAction($("globalBlockButton"), "Global block update", () => contract.setGlobalBlock(nextValue));
+});
+$("saveWithdrawalWindowButton").addEventListener("click", () => {
+  const start = $("withdrawStartInput").value;
+  const end = $("withdrawEndInput").value;
+  if (start === "" || end === "") return toast("Enter both withdrawal timestamps.");
+  if (Number(end) < Number(start)) return toast("Withdrawal end must be after start.");
+  executeAdminAction($("saveWithdrawalWindowButton"), "Withdrawal window update", () =>
+    contract.setWithdrawalWindow(start, end)
+  );
+});
+$("saveGlobalRoiButton").addEventListener("click", () => {
+  const value = $("globalRoiInput").value;
+  if (value === "") return toast("Enter a global ROI rate.");
+  executeAdminAction($("saveGlobalRoiButton"), "Global ROI update", () => contract.setGlobalRoiRate(value));
+});
+$("saveUserRoiButton").addEventListener("click", () => {
+  const address = requireAddress("userRoiAddress", "user wallet");
+  const value = $("userRoiInput").value;
+  if (!address) return;
+  if (value === "") return toast("Enter a user ROI rate.");
+  executeAdminAction($("saveUserRoiButton"), "User ROI update", () => contract.setUserRoiRate(address, value));
+});
+$("adminUserAddress").addEventListener("change", () => {
+  loadUserControlState().catch(handleError);
+});
+$("holdUserButton").addEventListener("click", () => {
+  const address = requireAddress("adminUserAddress", "user wallet");
+  if (!address) return;
+  const nextValue = $("holdUserButton").dataset.value !== "true";
+  executeAdminAction($("holdUserButton"), "User hold update", () => contract.setUserHold(address, nextValue));
+});
+$("blockUserButton").addEventListener("click", () => {
+  const address = requireAddress("adminUserAddress", "user wallet");
+  if (!address) return;
+  const nextValue = $("blockUserButton").dataset.value !== "true";
+  executeAdminAction($("blockUserButton"), "User block update", () => contract.setUserBlock(address, nextValue));
 });
 
 if (window.ethereum) {
